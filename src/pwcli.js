@@ -1,11 +1,24 @@
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import { PwaError } from './util.js';
 
 const require = createRequire(import.meta.url);
 // 用依赖里锁定版本的 playwright-cli，不走 npx：首次调用无需下载，各人机器上的浏览器版本也一致
 const CLI = require.resolve('@playwright/cli/playwright-cli.js');
 export const CLI_VERSION = require('@playwright/cli/package.json').version;
+
+// 与 playwright-core 中 chrome 通道的查找位置一致
+const CHROME_PATHS = {
+  linux: ['/opt/google/chrome/chrome'],
+  darwin: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'],
+  win32: [process.env.LOCALAPPDATA, process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)']]
+    .filter(Boolean)
+    .map((dir) => path.join(dir, 'Google', 'Chrome', 'Application', 'chrome.exe')),
+};
+
+export const systemChrome = () => (CHROME_PATHS[process.platform] ?? []).find((p) => fs.existsSync(p)) ?? null;
 
 export function pwcli(args, { inherit = false } = {}) {
   return new Promise((resolve, reject) => {
@@ -42,9 +55,10 @@ export async function findSession(account) {
   return (await listSessions()).find((s) => s.name === account.session) ?? null;
 }
 
-// 显式指定 chromium：playwright-cli 默认用系统 Chrome，使用者机器上不一定装了
+// 优先用系统 Chrome；没装时显式指定 chromium，用 pwa setup 下载的 Playwright Chromium
 export async function openSession(account, url, { headed = false } = {}) {
-  const args = [`-s=${account.session}`, 'open', url, '--browser', 'chromium', '--profile', account.profile];
+  const browser = systemChrome() ? 'chrome' : 'chromium';
+  const args = [`-s=${account.session}`, 'open', url, '--browser', browser, '--profile', account.profile];
   const r = await pwcli(headed ? [...args, '--headed'] : args);
   if (r.code === 0) return r;
   const out = (r.stderr || r.stdout).trim();

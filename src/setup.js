@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CLI_VERSION, pwcli } from './pwcli.js';
+import { CLI_VERSION, pwcli, systemChrome } from './pwcli.js';
 import { PwaError } from './util.js';
 
 const SKILL_SRC = fileURLToPath(new URL('../skill/SKILL.md', import.meta.url));
@@ -12,6 +12,14 @@ const IGNORE_LINES = ['.playwright/', '.playwright-cli/'];
 async function chromiumPath() {
   const { stdout } = await pwcli(['install-browser', 'chromium', '--no-shell', '--dry-run']);
   return stdout.match(/\(playwright chromium v\d+\)\s*\n\s*Install location:\s*(.+)/)?.[1].trim() ?? null;
+}
+
+// 装了系统 Chrome 就直接用，不需要再下载 Chromium
+async function browserStatus() {
+  const chrome = systemChrome();
+  if (chrome) return { name: '系统 Chrome', path: chrome, ok: true };
+  const chromium = await chromiumPath();
+  return { name: 'Chromium', path: chromium, ok: Boolean(chromium && fs.existsSync(chromium)) };
 }
 
 async function installBrowser() {
@@ -68,20 +76,19 @@ function setupGitignore() {
   return status;
 }
 
-// 刚安装或升级后还没执行 pwa setup 的迹象：缺 Chromium，或已装的 agent skill 不是当前版本
+// 刚安装或升级后还没执行 pwa setup 的迹象：既没有系统 Chrome 也缺 Chromium，或已装的 agent skill 不是当前版本
 export async function pendingSetup() {
   const pending = [];
-  const browser = await chromiumPath();
-  if (!(browser && fs.existsSync(browser))) pending.push('Chromium 未安装');
+  if (!(await browserStatus()).ok) pending.push('Chromium 未安装');
   const targets = skillTargets();
   if (targets.length && !targets.every(skillUpToDate)) pending.push('agent skill 未安装或不是当前版本');
   return pending;
 }
 
 export async function setup(log = console.log) {
-  const browser = await chromiumPath();
-  if (browser && fs.existsSync(browser)) {
-    log(`Chromium 已安装：${browser}`);
+  const browser = await browserStatus();
+  if (browser.ok) {
+    log(`${browser.name} 已安装：${browser.path}`);
   } else {
     log('下载 Chromium（约 120 MB）…');
     await installBrowser();
@@ -108,12 +115,12 @@ export async function doctor() {
     fix: '需要 Node.js 20.12 及以上',
   });
 
-  const browser = await chromiumPath();
+  const browser = await browserStatus();
   checks.push({
-    name: 'Chromium',
-    ok: Boolean(browser && fs.existsSync(browser)),
-    detail: `@playwright/cli ${CLI_VERSION}${browser ? `，${browser}` : ''}`,
-    fix: '执行 pwa setup',
+    name: browser.name,
+    ok: browser.ok,
+    detail: `@playwright/cli ${CLI_VERSION}${browser.path ? `，${browser.path}` : ''}`,
+    fix: '安装 Google Chrome，或执行 pwa setup 下载 Chromium',
   });
 
   if (process.platform === 'linux') {

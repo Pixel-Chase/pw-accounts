@@ -7,7 +7,7 @@ import { PwaError, tildify } from './util.js';
 
 const USAGE = `用法:
   pwa                             交互式菜单：初始化、查看 / 添加 / 修改 / 删除 / 登录账号、清理等
-  pwa setup                       安装后执行一次：下载 Chromium、安装 agent skill、写入全局 gitignore
+  pwa setup                       安装后执行一次：未装 Chrome 时下载 Chromium、安装 agent skill、写入全局 gitignore
   pwa doctor                      环境检查
   pwa init                        在当前目录创建 .playwright/accounts.json
   pwa list                        列出当前项目的账号、登录态与会话

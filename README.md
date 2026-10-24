@@ -19,7 +19,7 @@ pwa
 
 第一次执行 `pwa` 会提示完成安装（等同于执行 `pwa setup`），它会：
 
-- 下载 Playwright 自带的 Chromium（约 120 MB，放在 `~/.cache/ms-playwright`，与日常使用的 Chrome 互不影响）
+- 已安装 Google Chrome 时直接使用它（账号 profile 独立存放，与日常使用的 Chrome 互不影响）；未安装时下载 Playwright 自带的 Chromium（约 120 MB，放在 `~/.cache/ms-playwright`）
 - 把 agent skill 安装到 `~/.claude/skills/pw-accounts/`（存在 `~/.codex` 时也会安装到那里）
 - 在全局 gitignore 中加入 `.playwright/` 与 `.playwright-cli/`
 
@@ -142,7 +142,7 @@ pwa test-supplier screenshot
 | 现象 | 处理 |
 |---|---|
 | `npm i -g` 装不到刚发布的版本 | 使用 npmmirror 等镜像源时需要等几分钟同步，或加 `--registry=https://registry.npmjs.org/` |
-| `Chromium 未安装` | 执行 `pwa setup` |
+| `Chromium 未安装` | 安装 Google Chrome，或执行 `pwa setup` 下载 Chromium |
 | `未找到 .playwright/accounts.json` | 当前目录不在已初始化的项目内，在项目根目录执行 `pwa` |
 | `尚未登录过` | 该账号还没有登录态，执行 `pwa login <账号>` |
 | `会话 xxx 未打开` | 透传命令前需要先 `pwa open <账号>` |
@@ -175,4 +175,4 @@ npm publish                # 开启 2FA 时会要求输入一次性验证码
 
 使用者机器上保存着有效登录态，包一旦被篡改后果严重，所以发布账号必须开启 2FA，也不要在 CI 里存放长期有效的发布 token。
 
-改动了 `skill/SKILL.md` 的版本，使用者升级后执行 `pwa` 会被提示重新安装 skill。`@playwright/cli` 的版本是锁死的，升级它会改变 Chromium 版本，需要使用者重新执行 `pwa setup` 下载浏览器（同样会被自动提示）。
+改动了 `skill/SKILL.md` 的版本，使用者升级后执行 `pwa` 会被提示重新安装 skill。`@playwright/cli` 的版本是锁死的，升级它会改变 Chromium 版本，未装 Chrome 的使用者需要重新执行 `pwa setup` 下载浏览器（同样会被自动提示）。
