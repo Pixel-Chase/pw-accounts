@@ -27,6 +27,7 @@ pwa close <account>                   # 调试结束必须用它正常关闭
 - **不要自己登录**：`pwa open` 返回退出码 3 或提示“尚未登录过”时，停下来请用户在自己的终端执行 `pwa login <account>`。不要尝试填写账号密码或验证码，也不要执行 `pwa login`（它需要交互式终端）。
 - **只用 `pwa close` 关闭**，不要用 `playwright-cli kill-all` 或杀进程，否则可能丢失刚刷新的 token，导致账号掉线。
 - **不要直接调用 `playwright-cli open`**，它不会带上账号的 profile。会话未打开时用 `pwa open`。
+- **始终保持无界面**：不要给 `pwa open` 加 `--headed`（会在 Windows 上弹出 WSLg 窗口），除非用户明确要求旁观。需要看视觉效果用 `screenshot`。
 - **不要用 `pwa reset`**，除非用户明确要求清除登录态。
 - 提示“登录态目录属于其他项目”时，停下来请用户在自己的终端执行 `pwa` 确认。不要修改 accounts.json 里的 `id` 来绕过。
 - **跨 origin 不共享登录态**：token 存放在 localStorage，按 协议+域名+端口 隔离。只用相对路径，或者与账号 `url` 同 origin 的地址；换端口、`localhost` 改成 `127.0.0.1` 都等于未登录。
