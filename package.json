@@ -38,7 +38,7 @@
   },
   "dependencies": {
     "@clack/prompts": "1.8.1",
-    "@playwright/cli": "0.1.22"
+    "@playwright/cli": "0.1.25"
   },
   "publishConfig": {
     "access": "public",

@@ -12,9 +12,18 @@ import {
   saveProject,
   validateAccountName,
   validatePattern,
+  validateSelector,
   validateUrl,
 } from './config.js';
-import { closeSession, currentUrl, findSession, gotoUrl, listSessions, openSession } from './pwcli.js';
+import {
+  closeSession,
+  findSession,
+  gotoUrl,
+  inspectPage,
+  listSessions,
+  openSession,
+  writeCookiesSnapshot,
+} from './pwcli.js';
 import { PWA_HOME, PwaError, readJson } from './util.js';
 
 export async function accountStatus(project) {
@@ -31,10 +40,16 @@ export async function accountStatus(project) {
   });
 }
 
-export async function closeIfOpen(account) {
+export async function closeIfOpen(account, { save = true } = {}) {
   if (!(await findSession(account))) return false;
-  await closeSession(account);
+  await closeSession(account, { save });
   return true;
+}
+
+function authFailureReason(account, state) {
+  if (isLoginPage(account, state.url)) return 'url';
+  if (account.loggedInSelector && !state.loggedIn) return 'selector';
+  return null;
 }
 
 export async function login(project, account, { log = console.log } = {}) {
@@ -47,26 +62,47 @@ export async function login(project, account, { log = console.log } = {}) {
   await openSession(account, account.url, { headed: true });
   log(`已在浏览器窗口中打开 ${account.url}`);
 
-  const how = await waitForLogin(account);
-  // 窗口被手动关闭：Chromium 正常退出时已把登录态落盘，只是无法再校验
-  if (how === 'closed') return { verified: false };
-  const url = await currentUrl(account);
+  let how;
+  let lastCookies;
+  try {
+    ({ how, lastCookies } = await waitForLogin(account));
+  } catch (e) {
+    await closeIfOpen(account, { save: false }).catch(() => {});
+    throw e;
+  }
+  if (how === 'cancel') {
+    await closeIfOpen(account, { save: false });
+    throw new PwaError('已取消登录');
+  }
+  // 窗口被手动关闭：playwright-cli 守护进程在管道断开时可能强杀浏览器导致 Cookies 未落盘，用轮询缓存的快照兜底
+  if (how === 'closed') {
+    if (lastCookies) writeCookiesSnapshot(account, lastCookies);
+    return { verified: false };
+  }
+  const state = await inspectPage(account, { includeCookies: true });
+  if (state?.cookies) writeCookiesSnapshot(account, state.cookies);
+  else if (lastCookies) writeCookiesSnapshot(account, lastCookies);
   await closeIfOpen(account);
-  if (how === 'cancel') throw new PwaError('已取消登录');
-  if (url === null) return { verified: false };
-  if (isLoginPage(account, url)) throw new PwaError(`页面仍停留在登录页（${url}），登录未完成`, 3);
-  return { verified: true, url };
+  if (!state) return { verified: false };
+  const reason = authFailureReason(account, state);
+  if (reason === 'url') throw new PwaError(`页面仍停留在登录页（${state.url}），登录未完成`, 3);
+  if (reason === 'selector') {
+    throw new PwaError(`页面未检测到已登录元素 ${account.loggedInSelector}（${state.url}），登录未完成`, 3);
+  }
+  return { verified: true, url: state.url };
 }
 
-// 页面进入过登录页、随后离开并稳定几秒，视为登录完成自动保存；任何时候也可以按回车保存。
-// 返回 'auto' | 'enter' | 'closed'（窗口被关闭）| 'cancel'（Ctrl-C）
+// 页面进入过未登录态、随后变为已登录并稳定几秒，视为登录完成自动保存；任何时候也可以按回车保存。
+// how: 'auto' | 'enter' | 'closed'（窗口被关闭）| 'cancel'（Ctrl-C）
 async function waitForLogin(account) {
   const ac = new AbortController();
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const hint = account.loginPattern
+  const canAutoDetect = Boolean(account.loginPattern || account.loggedInSelector);
+  const hint = canAutoDetect
     ? '完成登录（含验证码）后会自动保存，也可以随时按回车保存'
     : '完成登录（含验证码）后按回车保存';
 
+  let lastCookies = null;
   const byKey = new Promise((resolve) => {
     rl.on('SIGINT', () => resolve('cancel'));
     rl.question(`${hint}… `, { signal: ac.signal }).then(() => resolve('enter'), () => {});
@@ -78,29 +114,36 @@ async function waitForLogin(account) {
     while (!ac.signal.aborted) {
       await sleep(1000);
       if (ac.signal.aborted) return;
-      const url = await currentUrl(account);
-      if (url === null) {
-        // 跳转途中 eval 可能失败，只有会话确实没了才算窗口被关闭
+      const state = await inspectPage(account, { includeCookies: true });
+      if (state === null) {
+        // 跳转途中查询可能失败，只有会话确实没了才算窗口被关闭
         if (!(await findSession(account))) return 'closed';
         continue;
       }
-      if (isLoginPage(account, url)) {
-        sawLogin = true;
-        stable = 0;
-      } else if (sawLogin) {
-        stable = url === last ? stable + 1 : 0;
-        if (stable >= 3) return 'auto';
+      if (state.cookies) lastCookies = state.cookies;
+      if (canAutoDetect) {
+        if (authFailureReason(account, state)) {
+          sawLogin = true;
+          stable = 0;
+        } else if (sawLogin) {
+          stable = state.url === last ? stable + 1 : 0;
+          if (stable >= 3) return 'auto';
+        }
       }
-      last = url;
+      last = state.url;
     }
   })();
 
-  const how = await Promise.race([byKey, byPolling]);
-  ac.abort();
-  rl.close();
-  await byPolling;
+  let how;
+  try {
+    how = await Promise.race([byKey, byPolling]);
+  } finally {
+    ac.abort();
+    rl.close();
+    await byPolling.catch(() => {});
+  }
   if (how !== 'enter') process.stdout.write('\n');
-  return how;
+  return { how, lastCookies };
 }
 
 export async function open(account, target, { headed = false, warn = console.error } = {}) {
@@ -115,39 +158,58 @@ export async function open(account, target, { headed = false, warn = console.err
   } else {
     await openSession(account, url, { headed });
   }
-  // SPA 的路由守卫可能在 load 之后才跳到登录页，稍等再判断
-  await sleep(1000);
-  const current = await currentUrl(account);
-  if (current && isLoginPage(account, current)) {
-    throw new PwaError(
-      `账号 ${account.name} 未登录或登录态已失效（当前页面 ${current}）。请人工执行: pwa login ${account.name}`,
-      3,
-    );
+  // SPA 的路由守卫或用户信息渲染可能在 load 之后才完成，稍等再判断
+  const maxChecks = account.loggedInSelector ? 3 : 1;
+  let state = null;
+  for (let i = 0; i < maxChecks; i++) {
+    await sleep(1000);
+    state = await inspectPage(account);
+    if (!state || isLoginPage(account, state.url) || state.loggedIn) break;
   }
-  return current;
+  if (state) {
+    const reason = authFailureReason(account, state);
+    if (reason === 'url') {
+      throw new PwaError(
+        `账号 ${account.name} 未登录或登录态已失效（当前页面 ${state.url}）。请人工执行: pwa login ${account.name}`,
+        3,
+      );
+    }
+    if (reason === 'selector') {
+      throw new PwaError(
+        `账号 ${account.name} 未登录或登录态已失效（当前页面 ${state.url}，未检测到 ${account.loggedInSelector}）。请人工执行: pwa login ${account.name}`,
+        3,
+      );
+    }
+  }
+  return state?.url ?? null;
 }
 
 export async function reset(account) {
-  await closeIfOpen(account);
+  await closeIfOpen(account, { save: false });
   const existed = fs.existsSync(account.profile);
   fs.rmSync(account.profile, { recursive: true, force: true });
   return existed;
 }
 
-export function addAccount(project, name, { url, desc }) {
-  const err = validateAccountName(project, name) ?? validateUrl(url);
+export function addAccount(project, name, { url, desc, loggedInSelector }) {
+  const err = validateAccountName(project, name) ?? validateUrl(url) ?? validateSelector(loggedInSelector);
   if (err) throw new PwaError(err);
-  project.cfg.accounts[name] = desc ? { url, desc } : { url };
+  project.cfg.accounts[name] = {
+    url,
+    ...(desc && { desc }),
+    ...(loggedInSelector && { loggedInSelector }),
+  };
   saveProject(project);
 }
 
-export function updateAccount(project, name, { url, desc, loginPattern }) {
-  const err = validateUrl(url) ?? validatePattern(loginPattern);
+export function updateAccount(project, name, { url, desc, loginPattern, loggedInSelector }) {
+  const err = validateUrl(url) ?? validatePattern(loginPattern) ?? validateSelector(loggedInSelector);
   if (err) throw new PwaError(err);
   project.cfg.accounts[name] = {
     url,
     ...(desc && { desc }),
     ...(loginPattern && { loginPattern }),
+    ...(loggedInSelector && { loggedInSelector }),
   };
   saveProject(project);
 }

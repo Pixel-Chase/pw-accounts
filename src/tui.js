@@ -15,6 +15,7 @@ import {
   regenerateId,
   validateAccountName,
   validatePattern,
+  validateSelector,
   validateUrl,
 } from './config.js';
 import {
@@ -219,7 +220,22 @@ async function editFlow(project) {
   );
   if (loginPattern === null) return;
 
-  updateAccount(project, account.name, { url: url.trim(), desc: desc?.trim(), loginPattern: loginPattern?.trim() });
+  const loggedInSelector = await ask(
+    p.text({
+      message: '已登录元素选择器（CSS 选择器，登录页与首页同地址时用）',
+      initialValue: entry.loggedInSelector ?? '',
+      placeholder: '留空则只按地址判断，如 [data-user-avatar]',
+      validate: (v) => validateSelector(v?.trim()),
+    }),
+  );
+  if (loggedInSelector === null) return;
+
+  updateAccount(project, account.name, {
+    url: url.trim(),
+    desc: desc?.trim(),
+    loginPattern: loginPattern?.trim(),
+    loggedInSelector: loggedInSelector?.trim(),
+  });
   p.log.success(`已更新账号 ${account.name}`);
   if (fs.existsSync(account.profile) && new URL(url.trim()).origin !== new URL(entry.url).origin) {
     p.log.warn('入口的 origin 变了，原有登录态不再适用，需要重新登录');

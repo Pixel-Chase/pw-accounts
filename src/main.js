@@ -1,6 +1,6 @@
 import { assertBound, bindingState, createProject, getAccount, loadProject } from './config.js';
 import { accountStatus, closeIfOpen, login, open, reset } from './ops.js';
-import { findSession, pwcli } from './pwcli.js';
+import { findSession, pwcli, saveCookies, touchCookiesSnapshot } from './pwcli.js';
 import { doctor, setup } from './setup.js';
 import { runTui } from './tui.js';
 import { PwaError, tildify } from './util.js';
@@ -109,7 +109,11 @@ export async function main(argv) {
       const account = getAccount(loadBoundProject(), cmd);
       // 不让 playwright-cli 自己报“未打开”：它会提示直接 playwright-cli open，绕过 profile
       if (!rest.includes('--help') && !(await findSession(account))) throw new PwaError(`会话 ${account.session} 未打开，先执行: pwa open ${account.name}`);
-      return (await pwcli([`-s=${account.session}`, ...rest], { inherit: true })).code;
+      const isClose = rest[0] === 'close' && !rest.includes('--help');
+      if (isClose) await saveCookies(account);
+      const { code } = await pwcli([`-s=${account.session}`, ...rest], { inherit: true });
+      if (isClose && code === 0) touchCookiesSnapshot(account);
+      return code;
     }
   }
 }

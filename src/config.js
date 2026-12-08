@@ -7,6 +7,8 @@ export const CONFIG_DIR = '.playwright';
 export const CONFIG_FILE = 'accounts.json';
 // 记录 id 属于哪个项目，「清理」据此判断 profile 是否已成孤儿；以 . 开头，不会与账号名冲突
 export const META_FILE = '.meta.json';
+// 旁路保存完整 cookie（含 HttpOnly 与会话 cookie），兜底窗口被直接关闭或重启丢失会话 cookie 的情况
+export const COOKIES_FILE = '.pwa-cookies.json';
 export const DEFAULT_LOGIN_PATTERN = '/login|/oauth|sso\\.';
 // 账号名与子命令共用第一个参数位，不能重名
 export const COMMANDS = ['init', 'list', 'login', 'open', 'close', 'reset', 'setup', 'doctor', 'help'];
@@ -102,6 +104,11 @@ export function validatePattern(pattern) {
   }
 }
 
+export function validateSelector(selector) {
+  if (selector === undefined || selector === '') return;
+  if (typeof selector !== 'string') return '选择器必须是字符串';
+}
+
 export function getAccount(project, name) {
   const entry = name && Object.hasOwn(project.cfg.accounts, name) && project.cfg.accounts[name];
   if (!entry) {
@@ -114,12 +121,17 @@ export function getAccount(project, name) {
   const loginPattern = entry.loginPattern || project.cfg.loginPattern || '';
   const err = validatePattern(loginPattern);
   if (err) throw new PwaError(`账号 ${name} 的 loginPattern ${err}`);
+  const selErr = validateSelector(entry.loggedInSelector);
+  if (selErr) throw new PwaError(`账号 ${name} 的 loggedInSelector ${selErr}`);
+  const profile = path.join(project.home, name);
   return {
     name,
     url: entry.url,
     desc: entry.desc ?? '',
     loginPattern,
-    profile: path.join(project.home, name),
+    loggedInSelector: entry.loggedInSelector?.trim() || '',
+    profile,
+    cookiesFile: path.join(profile, COOKIES_FILE),
     // playwright-cli 的会话按工作区隔离，账号名本身即可作为会话名
     session: name,
   };

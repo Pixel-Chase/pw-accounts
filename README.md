@@ -36,7 +36,7 @@ pwa
 
 第一次在项目里执行 `pwa` 会进入初始化向导：选择项目目录、确认登录页地址特征、添加第一个账号，然后可以直接登录。
 
-登录时会弹出浏览器窗口，在里面完成账号密码、验证码登录即可。页面离开登录页并稳定几秒后会**自动保存**并关闭窗口；如果登录后页面地址没有变化，回到终端按回车保存。
+登录时会弹出浏览器窗口，在里面完成账号密码、验证码登录即可。页面离开登录页（或出现 `loggedInSelector` 指定的元素）并稳定几秒后会**自动保存**并关闭窗口；如果登录后页面地址没有变化且未配置 `loggedInSelector`，回到终端按回车保存。
 
 之后就可以让 agent 调试，例如告诉 Claude / Codex：「用 test-admin 看一下 /system/user 页面的表格显示」。
 
@@ -96,6 +96,7 @@ agent 使用下面这些命令，你也可以直接用：
 | `accounts.<名称>.url` | 是 | 账号入口地址，同时决定该账号登录态所属的 origin |
 | `accounts.<名称>.desc` | 否 | 说明文字 |
 | `accounts.<名称>.loginPattern` | 否 | 覆盖顶层 `loginPattern` |
+| `accounts.<名称>.loggedInSelector` | 否 | CSS 选择器；页面上出现匹配元素才视为已登录（同时用于 `pwa open` 失效检测与 `pwa login` 自动保存），适合登录页没有独立 URL（例如 `/` 直接显示登录框）的站点 |
 
 - `loginPattern` 写在 JSON 里时反斜杠需要转义：匹配字面点号写成 `\\.`。它应能匹配登录页**跳转后**的地址；登录走统一 SSO 时，匹配 SSO 域名即可（如 `sso\\.`）。
 - 账号名建议用 `<环境>-<角色>` 的形式，如 `test-admin`、`local-supplier`。不能与子命令同名。
@@ -130,8 +131,8 @@ pwa test-supplier screenshot
 
 ## 8. 注意事项
 
-1. **入口 origin 要固定。** token 存放在 localStorage，按「协议 + 域名 + 端口」隔离。换端口、`localhost` 与 `127.0.0.1` 互换，都相当于未登录。本地 dev server 建议固定端口（如 vite 设置 `server.strictPort: true`）。
-2. **用 `pwa close` 正常关闭。** Chromium 写 localStorage 是延迟落盘的，强杀进程可能丢失最近一次刷新的 token；如果 refresh token 是轮换式的，账号会因此掉线。
+1. **入口 origin 要固定。** cookie 与 localStorage 均受域名/协议/端口隔离影响。换端口、`localhost` 与 `127.0.0.1` 互换，都相当于未登录。本地 dev server 建议固定端口（如 vite 设置 `server.strictPort: true`）。
+2. **用 `pwa close` 正常关闭。** `pwa close` 会在关闭前同步保存最新 cookie（含 `HttpOnly` 与会话 cookie）并等待浏览器正常落盘；强杀进程可能丢失最近一次刷新的 token 或 cookie，如果 refresh token 是轮换式的，账号会因此掉线。
 3. **同一账号同一时间只能有一个浏览器使用。** profile 目录会被 Chromium 锁定。登录前会先关闭该账号已打开的会话。不同账号之间没有这个限制。
 4. **`pwa login` 必须在独立终端中执行。** 在 Claude Code 中用 `!` 前缀执行无法回车确认。
 5. **`.playwright-cli/` 会在当前目录生成。** 里面是 snapshot、截图和日志文件，可随时删除，已被全局 gitignore 忽略。
@@ -149,7 +150,8 @@ pwa test-supplier screenshot
 | 登录时没有弹出窗口 | `pwa doctor` 检查图形界面；WSLg 异常时在 Windows 侧执行 `wsl --shutdown` 后重开终端 |
 | 打开时报 profile 被占用 | 该账号已有浏览器在使用（可能在另一个终端或同项目的另一份副本中），先 `pwa close <账号>` |
 | `登录态目录 … 属于其他项目` | 在终端执行 `pwa` 确认：同一项目的副本选「共用」，否则选「改用新的 id」 |
-| 刚登录完又提示失效 | 检查 `loginPattern` 是否过宽，误匹配了正常业务页面的 URL |
+| 刚登录完又提示失效 | 检查 `loginPattern` 是否过宽，误匹配了正常业务页面的 URL；若配置了 `loggedInSelector`，确认登录后首屏确实存在该元素 |
+| 登录页与首页同 URL，无法检测失效 | 在菜单「修改账号」或 `accounts.json` 中为该账号设置 `loggedInSelector`（仅登录后才出现的元素的 CSS 选择器） |
 | 一直提示失效 | 菜单里「登录账号」→「清空后重新登录」 |
 
 ## 10. 卸载
