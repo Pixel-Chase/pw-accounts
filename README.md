@@ -2,7 +2,7 @@
 
 基于 Playwright 的多账号调试环境：每个测试账号由你**人工登录一次**，登录态保存在独立的浏览器 profile 中，之后 Claude / Codex 直接以该身份打开页面调试，无需重复登录、过验证码，也不再依赖 chrome-devtools MCP。
 
-> 本文面向人阅读。agent 侧的调用约定见 `skill/SKILL.md`，由 `pwa setup` 安装到 `~/.claude/skills` 与 `~/.codex/skills`。
+> 本文面向人阅读。agent 侧的调用约定见 `skill/SKILL.md`，由 `pwa setup` 安装到 `~/.claude/skills` 与 `~/.codex/skills`（Codex 已装在 `~/.agents/skills` 时沿用该位置）。
 
 ---
 
@@ -20,7 +20,7 @@ pwa
 第一次执行 `pwa` 会提示完成安装（等同于执行 `pwa setup`），它会：
 
 - 已安装 Google Chrome 时直接使用它（账号 profile 独立存放，与日常使用的 Chrome 互不影响）；未安装时下载 Playwright 自带的 Chromium（约 120 MB，放在 `~/.cache/ms-playwright`）
-- 把 agent skill 安装到 `~/.claude/skills/pw-accounts/`（存在 `~/.codex` 时也会安装到那里）
+- 把 agent skill 安装到 `~/.claude/skills/pw-accounts/`；存在 `~/.codex` 时也会安装到 `~/.codex/skills/pw-accounts/`，若 `~/.agents/skills/pw-accounts/` 已安装则直接更新那一份，不再重复安装
 - 在全局 gitignore 中加入 `.playwright/` 与 `.playwright-cli/`
 
 之后随时可以用 `pwa doctor` 检查环境。
@@ -120,6 +120,19 @@ pwa test-supplier screenshot
 
 **本地 dev server 与 test 环境**：两者是不同的 origin，登录态不共享，需要配置成两个账号并分别登录。
 
+**前后端等多个项目共用账号**：把配置放在它们共同的父目录，各子项目里执行 `pwa` 时会向上找到它，账号、登录态和已打开的会话都是同一份。
+
+```
+xxx/
+├── .playwright/accounts.json   ← 在 xxx/ 下执行 pwa 初始化
+├── xxx-web/
+└── xxx-server/
+```
+
+- 子项目自己不能再有 `.playwright/` 目录，否则会优先使用子项目自己的。
+- 配置原本在某个子项目里时，先关闭已打开的会话，把 `accounts.json` 移到父目录并保留原来的 `id`，删除子项目的 `.playwright/`，再到父目录执行一次 `pwa`，选择「共用这些登录态」，无需重新登录。
+- 只把相关的项目放在一起共用；父目录下的所有项目都能使用这些登录态。多个 agent 同时调试时使用不同的账号，否则会互相切走对方的页面。
+
 ## 7. 隔离与安全
 
 - **项目之间**：配置在各自项目内；登录态按 `id` 分目录存放；`playwright-cli` 的会话按项目隔离，不同项目的同名账号互不冲突。
@@ -158,7 +171,7 @@ pwa test-supplier screenshot
 
 ```bash
 npm rm -g @zerolinkspace/pw-accounts
-rm -rf ~/.claude/skills/pw-accounts ~/.codex/skills/pw-accounts
+rm -rf ~/.claude/skills/pw-accounts ~/.codex/skills/pw-accounts ~/.agents/skills/pw-accounts
 rm -rf ~/.pw-accounts                      # 删除所有登录态
 # 从全局 gitignore（一般是 ~/.config/git/ignore）删除 .playwright/ 与 .playwright-cli/ 两行
 ```

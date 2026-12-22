@@ -27,20 +27,28 @@ async function installBrowser() {
   if (code !== 0) throw new PwaError('Chromium 安装失败');
 }
 
-// ~/.claude 与 ~/.codex 存在哪个就装到哪个；~/.codex/skills 常是指向 ~/.claude/skills 的软链，按真实路径去重
+// 各 agent 会读取的用户级 skill 目录，第一个是默认安装位置；Codex 同时读取 ~/.codex/skills 与 ~/.agents/skills
+const AGENTS = [
+  { root: '.claude', skillDirs: ['.claude/skills'] },
+  { root: '.codex', skillDirs: ['.codex/skills', '.agents/skills'] },
+];
+
+// 每个 agent 已装在哪里就用哪里（多处都有则都要保持最新），都没装且该 agent 存在时用默认位置。
+// 这些目录之间常互相软链，返回去重后的真实路径
 function skillTargets() {
-  const seen = new Set();
-  const targets = [];
-  for (const base of ['.claude', '.codex']) {
-    const root = path.join(os.homedir(), base);
-    if (!fs.existsSync(root)) continue;
-    const skills = path.join(root, 'skills');
-    const real = fs.existsSync(skills) ? fs.realpathSync(skills) : skills;
-    if (seen.has(real)) continue;
-    seen.add(real);
-    targets.push(path.join(skills, 'pw-accounts', 'SKILL.md'));
+  const home = os.homedir();
+  const targets = new Set();
+  for (const { root, skillDirs } of AGENTS) {
+    const dirs = skillDirs.map((d) => path.join(home, d));
+    const installed = dirs.map((d) => path.join(d, 'pw-accounts', 'SKILL.md')).filter((f) => fs.existsSync(f));
+    if (installed.length) {
+      for (const f of installed) targets.add(fs.realpathSync(f));
+    } else if (fs.existsSync(path.join(home, root))) {
+      const dir = fs.existsSync(dirs[0]) ? fs.realpathSync(dirs[0]) : dirs[0];
+      targets.add(path.join(dir, 'pw-accounts', 'SKILL.md'));
+    }
   }
-  return targets;
+  return [...targets];
 }
 
 const skillUpToDate = (target) =>
