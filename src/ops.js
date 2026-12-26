@@ -22,6 +22,7 @@ import {
   inspectPage,
   listSessions,
   openSession,
+  saveCookies,
   writeCookiesSnapshot,
 } from './pwcli.js';
 import { PWA_HOME, PwaError, readJson } from './util.js';
@@ -144,6 +145,44 @@ async function waitForLogin(account) {
   }
   if (how !== 'enter') process.stdout.write('\n');
   return { how, lastCookies };
+}
+
+const LOGIN_URL_TIMEOUT_MS = 20_000;
+
+// 用一次性登录链接登录：链接会经过 SSO、业务系统多次跳转，页面连续几秒停在已登录状态才算成功
+export async function openWithLoginUrl(project, account, loginUrl, { headed = false } = {}) {
+  if (validateUrl(loginUrl)) throw new PwaError('--login-url 只支持 http / https 地址');
+  const created = !fs.existsSync(account.profile);
+  ensureProfileDir(project, account);
+  let state = null;
+  try {
+    if (await findSession(account)) await gotoUrl(account, loginUrl);
+    else await openSession(account, loginUrl, { headed });
+
+    const deadline = Date.now() + LOGIN_URL_TIMEOUT_MS;
+    let last = null;
+    let stable = 0;
+    while (Date.now() < deadline) {
+      await sleep(1000);
+      state = await inspectPage(account);
+      const ok = state && !authFailureReason(account, state);
+      stable = ok && state.url === last ? stable + 1 : 0;
+      last = ok ? state.url : null;
+      if (stable >= 2) {
+        await saveCookies(account);
+        return state.url;
+      }
+    }
+  } catch (e) {
+    if (created) await reset(account).catch(() => {});
+    if (e instanceof PwaError) throw new PwaError(e.message.replaceAll(loginUrl, '登录链接'), e.code);
+    throw e;
+  }
+  // 首次登录就失败时不留下空 profile，避免被当成已有登录态
+  if (created) await reset(account);
+  // 链接等同于凭据，报错只给出不含查询参数的地址
+  const where = state?.url ? state.url.split(/[?#]/)[0] : '未知';
+  throw new PwaError(`账号 ${account.name} 使用登录链接后仍未登录（当前页面 ${where}）。链接可能已使用或过期，请重新获取`, 3);
 }
 
 export async function open(account, target, { headed = false, warn = console.error } = {}) {

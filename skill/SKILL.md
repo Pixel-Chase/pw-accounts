@@ -6,13 +6,14 @@ description: 用已预先登录的账号调试项目页面（多账号 Playwrigh
 # pw-accounts：多账号会话调试
 
 `pwa` 封装了 `playwright-cli`：每个账号对应一个持久化浏览器 profile（存放在仓库外的 `~/.pw-accounts/<id>/<account>`），
-登录由用户人工完成，agent 直接复用登录态，token 刷新会自动写回 profile。
+登录由用户人工完成，或由 agent 用一次性登录链接完成；之后直接复用登录态，token 刷新会自动写回 profile。
 
 ## 使用流程
 
 ```bash
 pwa list                              # 查看当前项目有哪些账号、是否有登录态、会话是否打开
 pwa open <account> [path|url]         # 无界面打开；已打开则跳转。相对路径会拼到账号入口的 origin
+pwa open <account> --login-url <链接>  # 用一次性登录链接登录，账号可以从未登录过
 pwa <account> snapshot                # 之后的命令都透传给 playwright-cli
 pwa <account> click e15
 pwa <account> screenshot
@@ -24,7 +25,12 @@ pwa close <account>                   # 调试结束必须用它正常关闭
 
 ## 规则
 
-- **不要自己登录**：`pwa open` 返回退出码 3 或提示“尚未登录过”时，停下来请用户在自己的终端执行 `pwa login <account>`。不要尝试填写账号密码或验证码，也不要执行 `pwa login`（它需要交互式终端）。
+- **登录态失效时先用登录链接**：`pwa open` 返回退出码 3 或提示“尚未登录过”，且有可用的登录链接工具（如 MCP 的 `create_login_link`）时：
+  1. 从 `pwa list` 的账号说明中取登录账号与租户，目标页面用该账号 `url` 同 origin、**需要登录才能访问**的完整地址，获取链接。公开首页不会自动触发业务系统登录，会显示未登录；此时点页面上的“登录”即可免密进入
+  2. 立即执行 `pwa open <account> --login-url "<链接>"`（链接必须加引号），成功后先用 `snapshot` 确认页面显示的是目标账号，再继续任务
+  3. 工具要求补充租户、组织时，按账号说明选择后重试；说明不足以确定时询问用户，不要猜测
+- **登录链接只用于测试环境**：说明或地址标明是生产的账号一律由用户登录。链接等同于凭据，不要写入文件、日志或提交记录。
+- **没有登录链接工具，或重新获取链接后仍失败**：停下来请用户在自己的终端执行 `pwa login <account>`。不要尝试填写账号密码或验证码，也不要执行 `pwa login`（它需要交互式终端）。
 - **只用 `pwa close` 关闭**，不要用 `playwright-cli kill-all` 或杀进程，否则可能丢失刚刷新的 token，导致账号掉线。
 - **不要直接调用 `playwright-cli open`**，它不会带上账号的 profile。会话未打开时用 `pwa open`。
 - **始终保持无界面**：不要给 `pwa open` 加 `--headed`（会在 Windows 上弹出 WSLg 窗口），除非用户明确要求旁观。需要看视觉效果用 `screenshot`。
