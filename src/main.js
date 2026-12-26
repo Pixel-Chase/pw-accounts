@@ -1,5 +1,5 @@
 import { assertBound, bindingState, createProject, getAccount, loadProject } from './config.js';
-import { accountStatus, closeIfOpen, login, open, reset } from './ops.js';
+import { accountStatus, closeIfOpen, login, open, openWithLoginUrl, reset } from './ops.js';
 import { findSession, pwcli, saveCookies, touchCookiesSnapshot } from './pwcli.js';
 import { doctor, setup } from './setup.js';
 import { runTui } from './tui.js';
@@ -14,6 +14,7 @@ const USAGE = `用法:
   pwa login <account>             [人工] 有界面打开账号入口，登录后自动保存（或按回车保存）
   pwa open <account> [path|url]   [agent] 无界面打开（已打开则跳转），检测到登录页时退出码为 3
                                   加 --headed 以有界面方式打开，便于人工旁观
+                                  加 --login-url <链接> 用一次性登录链接登录，账号可以从未登录过
   pwa close <account>             正常关闭会话（务必用它关闭，强杀可能丢失最新刷新的 token）
   pwa reset <account>             删除该账号的登录态
   pwa <account> <cli 命令...>     透传给 playwright-cli，如: pwa test-admin snapshot`;
@@ -85,9 +86,17 @@ export async function main(argv) {
 
     case 'open': {
       const headed = rest.includes('--headed');
-      const [name, target] = rest.filter((a) => a !== '--headed');
-      const account = getAccount(loadBoundProject(), name);
-      const url = await open(account, target, { headed, warn: (m) => console.error(`pwa: ${m}`) });
+      const args = rest.filter((a) => a !== '--headed');
+      const i = args.indexOf('--login-url');
+      const loginUrl = i === -1 ? null : args.splice(i, 2)[1];
+      if (i !== -1 && !loginUrl) throw new PwaError('--login-url 缺少链接');
+      const [name, target] = args;
+      if (loginUrl && target) throw new PwaError('--login-url 不能与路径同时使用，目标页面由链接决定');
+      const project = loadBoundProject();
+      const account = getAccount(project, name);
+      const url = loginUrl
+        ? await openWithLoginUrl(project, account, loginUrl, { headed })
+        : await open(account, target, { headed, warn: (m) => console.error(`pwa: ${m}`) });
       console.log(`会话 ${account.session} 已就绪: ${url}`);
       console.log(`后续操作: pwa ${account.name} <snapshot|click|screenshot|...>`);
       return 0;

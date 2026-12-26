@@ -66,6 +66,7 @@ agent 使用下面这些命令，你也可以直接用：
 | `pwa list` | 任何人 | 列出账号、是否有登录态、会话是否打开 |
 | `pwa login <账号>` | **只能是你** | 有界面打开入口人工登录。需要交互式终端，agent 调用会被拒绝 |
 | `pwa open <账号> [路径\|URL] [--headed]` | agent / 你 | 无界面打开；会话已打开时只做跳转。相对路径会拼接到账号入口的 origin 上。`--headed` 以有界面方式打开 |
+| `pwa open <账号> --login-url <链接>` | agent / 你 | 用一次性登录链接登录（需要 SSO 支持），账号可以从未登录过；目标页面由链接决定 |
 | `pwa <账号> <playwright-cli 命令...>` | agent / 你 | 透传到该账号的会话，如 `snapshot`、`click e15`、`screenshot`、`console`、`requests` |
 | `pwa close <账号>` | agent / 你 | 正常关闭会话 |
 | `pwa reset <账号>` | 你 | 删除该账号的登录态 |
@@ -116,7 +117,7 @@ pwa test-supplier screenshot
 
 **旁观 agent 的操作**：菜单里选「打开浏览器旁观」，或者 `pwa open test-admin /order/list --headed`。会话已经以无界面方式打开时 `--headed` 不会生效，菜单会提示先关闭再重新打开。
 
-**登录态失效**：agent 执行 `pwa open` 得到退出码 3 时会停下来提醒你，在自己的终端执行 `pwa login test-admin`（或在菜单里选「登录账号」）。
+**登录态失效**：agent 执行 `pwa open` 得到退出码 3 时，有可用的登录链接工具会自动重新登录；否则停下来提醒你，在自己的终端执行 `pwa login test-admin`（或在菜单里选「登录账号」）。
 
 **本地 dev server 与 test 环境**：两者是不同的 origin，登录态不共享，需要配置成两个账号并分别登录。
 
